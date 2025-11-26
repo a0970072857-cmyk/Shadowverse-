@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shadowverse 牌組模擬器 (平板優化版)</title>
+    <style>
+        /* 基礎樣式 (保留大部分) */
+        body {
+            font-family: Arial, sans-serif;
+            margin: 10px; /* 邊距略微縮小 */
+            background-color: #f4f4f9;
+        }
+
+        #controls {
+            text-align: center;
+            margin-bottom: 15px;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            background-color: #fff;
+        }
+
+        #controls button {
+            padding: 10px 15px; /* 按鈕變大，方便觸控 */
+            font-size: 1.1em;
+            cursor: pointer;
+            margin: 0 10px;
+            background-color: #dc3545;
+            color: white;
+            border: none;
+            border-radius: 5px;
+        }
+
+        #deck-count-display {
+            margin-left: 15px;
+            font-weight: bold;
+            color: #333;
+        }
+
+        /* 核心遊戲區域佈局 */
+        .container {
+            display: flex;
+            gap: 10px; /* 間隔縮小 */
+            flex-wrap: nowrap;
+            justify-content: center;
+        }
+
+        .card-area {
+            border: 2px solid #ccc;
+            padding: 10px; /* 內邊距縮小 */
+            min-height: 400px;
+            width: 33%;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            border-radius: 10px;
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #deck { background-color: #e0ffe0; }
+        #hand { background-color: #ffffcc; }
+        #graveyard { background-color: #ffe0e0; }
+
+        h2 {
+            font-size: 1.2em; /* 標題略小 */
+            text-align: center;
+            border-bottom: 2px solid #ccc;
+            padding-bottom: 8px;
+            margin-top: 0;
+            margin-bottom: 10px;
+        }
+
+        /* 牌庫攤開列表樣式 */
+        #deck-list-container {
+            display: flex;
+            flex-direction: column;
+            gap: 3px; /* 列表間隔縮小 */
+            flex-grow: 1;
+            overflow-y: auto;
+        }
+
+        .card, .deck-card-summary {
+            background-color: #fff;
+            border: 1px solid #333;
+            border-left: 5px solid #007bff;
+            padding: 8px; 
+            border-radius: 6px;
+            font-size: 0.9em; /* 字體略小 */
+            user-select: none;
+            cursor: pointer;
+        }
+        
+        .deck-card-summary {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-left-color: #28a745;
+        }
+
+        .deck-card-summary:active { /* 增加觸控按下時的回饋 */
+            background-color: #e6e6e6;
+        }
+        
+        /* 費用標籤 */
+        .card-cost {
+            /* ... (保持不變) */
+        }
+
+        /* 手牌和墓地中的卡片 (兩排佈局) */
+        #hand-container, #graveyard-container {
+            gap: 3px; /* 卡片間隔縮小 */
+        }
+        #hand-container .card, #graveyard-container .card {
+            width: calc(50% - 1.5px); /* 保持兩排佈局 */
+            min-height: 60px;
+        }
+        
+        /* 長按/拖曳目標樣式 */
+        .long-press-active {
+            border: 2px solid #ffc107 !important; /* 長按時給予視覺回饋 */
+            box-shadow: 0 0 10px #ffc107 !important;
+        }
+
+        /* 響應式調整：適用於平板橫屏 (~1024px) 或更小螢幕 */
+        @media (max-width: 1024px) {
+            h1 { font-size: 1.5em; }
+            
+            /* 將三欄改為兩欄佈局 */
+            .container {
+                flex-wrap: wrap; /* 允許換行 */
+            }
+
+            /* 牌庫佔滿一行，手牌和墓地佔另一行 */
+            #deck {
+                width: 100%;
+                min-height: 250px;
+            }
+            #hand, #graveyard {
+                width: calc(50% - 15px); /* 各佔一半 */
+                min-height: 350px;
+            }
+        }
+
+        /* 響應式調整：適用於手機或小平板豎屏 (~768px) */
+        @media (max-width: 768px) {
+            /* 所有區域都堆疊，各佔滿一行 */
+            #deck, #hand, #graveyard {
+                width: 100%;
+                margin-bottom: 10px;
+            }
+            
+            #hand-container .card, #graveyard-container .card {
+                width: calc(33.33% - 2px); /* 手牌/墓地改為三排 */
+                font-size: 0.8em;
+            }
+        }
+    </style>
+</head>
+<body>
+    <h1>Shadowverse 牌組模擬器 (平板優化版)</h1>
+
+    <div id="controls">
+        <button id="reset-btn">重置牌組</button>
+        <span id="deck-count-display">牌庫剩餘: 0 張</span>
+    </div>
+
+    <div class="container">
+        <div id="deck" class="card-area">
+            <h2>牌庫 (Deck) - 剩餘卡片</h2>
+            <div id="deck-list-container"></div>
+        </div>
+
+        <div id="hand" class="card-area">
+            <h2>手牌 (Hand)</h2>
+            <div id="hand-container"></div>
+        </div>
+
+        <div id="graveyard" class="card-area">
+            <h2>墓地 (Graveyard)</h2>
+            <div id="graveyard-container"></div>
+        </div>
+    </div>
+
+    <script>
+        // ... (保持卡片數據不變) ...
+        const INITIAL_CARD_DATA = [
+            { name: '縺偶師', cost: 1, count: 3 },
+            { name: '忠誠的精靈・蒂婭', cost: 1, count: 3 },
+            { name: '傀儡長槍手', cost: 2, count: 3 },
+            { name: '摯愛的操偶師', cost: 2, count: 3 },
+            { name: '人偶劇場', cost: 2, count: 2 },
+            { name: '迴避的魔術・雷神索爾', cost: 3, count: 2 },
+            { name: '傀儡暗殺者', cost: 3, count: 3 },
+            { name: '嶄新的少女・歐蒂絲', cost: 4, count: 3 },
+            { name: '英雄的覺醒・羅蘭', cost: 5, count: 3 },
+            { name: '惡夢之心・伊莉絲', cost: 5, count: 3 },
+            { name: '惡意的操線・奧菲斯', cost: 6, count: 3 },
+            { name: '威嚴的新晉者・弗麗婭', cost: 7, count: 2 },
+            { name: '命運的黃昏・魯納爾', cost: 7, count: 3 },
+            { name: '迷夢之心・集結', cost: 8, count: 2 },
+            { name: '統世之王・巴巴洛沙', cost: 9, count: 2 }
+        ];
+
+        const MAX_HAND_SIZE = 9; 
+        const LONG_PRESS_THRESHOLD = 700; // 觸控長按時間 (毫秒)
+        
+        const deckListContainer = document.getElementById('deck-list-container');
+        const handContainer = document.getElementById('hand-container');
+        const graveyardContainer = document.getElementById('graveyard-container');
+        const cardAreas = document.querySelectorAll('.card-area');
+        const resetButton = document.getElementById('reset-btn');
+        const deckCountDisplay = document.getElementById('deck-count-display');
+        
+        let fullDeck = []; 
+        let currentDeck = []; 
+        let draggedCard = null;
+        let pressTimer = null; // 用於計時長按
+
+        // 輔助函數：創建單一卡片元素
+        function createCardElement(data, uniqueId) {
+            const card = document.createElement('div');
+            card.className = 'card';
+            card.draggable = true;
+            card.setAttribute('data-card-name', data.name);
+            card.setAttribute('data-card-cost', data.cost);
+            card.setAttribute('data-unique-id', uniqueId);
+            
+            card.innerHTML = `
+                <div class="card-name-cost">
+                    <span class="card-cost">${data.cost}</span>
+                    <span>${data.name}</span>
+                </div>
+            `;
+            return card;
+        }
+
+        // 1. 載入並洗牌 (邏輯不變)
+        function loadDeck() {
+            // ... (載入和洗牌邏輯與上一個版本相同) ...
+            deckListContainer.innerHTML = '';
+            handContainer.innerHTML = '';
+            graveyardContainer.innerHTML = '';
+            fullDeck = [];
+            currentDeck = [];
+
+            let uniqueIdCounter = 0;
+            INITIAL_CARD_DATA.forEach(item => {
+                for (let i = 0; i < item.count; i++) {
+                    const newCard = createCardElement(item, uniqueIdCounter++);
+                    fullDeck.push(newCard);
+                    currentDeck.push(newCard); 
+                }
+            });
+
+            for (let i = currentDeck.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [currentDeck[i], currentDeck[j]] = [currentDeck[j], currentDeck[i]];
+            }
+            
+            updateDeckDisplay();
+            updateHandGraveyardInteractions();
+        }
+
+        // 2. 更新牌庫視覺顯示 (邏輯不變)
+        function updateDeckDisplay() {
+            // ... (更新牌庫列表的邏輯與上一個版本相同) ...
+            deckListContainer.innerHTML = '';
+            deckCountDisplay.textContent = `牌庫剩餘: ${currentDeck.length} 張`;
+
+            if (currentDeck.length === 0) return;
+
+            const cardCounts = {};
+            currentDeck.forEach(card => {
+                const name = card.getAttribute('data-card-name');
+                if (cardCounts[name]) {
+                    cardCounts[name].count++;
+                } else {
+                    const cost = card.getAttribute('data-card-cost');
+                    cardCounts[name] = { count: 1, cost: cost };
+                }
+            });
+
+            Object.keys(cardCounts).sort().forEach(name => {
+                const data = cardCounts[name];
+                const item = document.createElement('div');
+                item.className = 'deck-card-summary';
+                item.setAttribute('data-card-name', name);
+                item.setAttribute('data-card-cost', data.cost);
+                
+                item.innerHTML = `
+                    <div class="card-name-cost">
+                        <span class="card-cost">${data.cost}</span>
+                        <span>${name}</span>
+                    </div>
+                    <span class="count">x${data.count}</span>
+                `;
+                
+                // 保留單擊事件：點擊列表項目即為從牌庫中抽一張該卡片
+                item.onclick = drawSpecificCard; 
+                deckListContainer.appendChild(item);
+            });
+        }
+
+        // 3. 輔助函數：設置手牌/墓地卡片互動
+        function updateHandGraveyardInteractions() {
+            // 移除所有舊的事件監聽，然後重新綁定
+            [...handContainer.children, ...graveyardContainer.children].forEach(card => {
+                 // 清除所有舊的點擊/右鍵事件 (長按事件會在 setupTouchEvents 中處理)
+                card.ondblclick = null;
+                card.oncontextmenu = null;
+
+                if (handContainer.contains(card)) {
+                    card.ondblclick = moveCardToGraveyard; 
+                    card.style.cursor = 'grab';
+                } else if (graveyardContainer.contains(card)) {
+                    card.ondblclick = null; 
+                    card.style.cursor = 'grab';
+                }
+            });
+        }
+
+        // 4. 核心操作：從牌庫抽特定卡片 (單擊攤開列表項目 - 邏輯不變)
+        function drawSpecificCard(e) {
+             // ... (抽牌邏輯與上一個版本相同) ...
+            const summaryItem = e.currentTarget;
+            const nameToDraw = summaryItem.getAttribute('data-card-name');
+            
+            if (handContainer.childElementCount >= MAX_HAND_SIZE) {
+                alert(`手牌已達上限 (${MAX_HAND_SIZE} 張)，無法抽取！`);
+                return;
+            }
+
+            const indexToDraw = currentDeck.findIndex(card => card.getAttribute('data-card-name') === nameToDraw);
+            
+            if (indexToDraw !== -1) {
+                const cardToDraw = currentDeck.splice(indexToDraw, 1)[0];
+                
+                handContainer.appendChild(cardToDraw); 
+                updateHandGraveyardInteractions();
+                updateDeckDisplay();
+            }
+        }
+
+        // 5. 核心操作：移動卡片到墓地 (雙擊使用/丟棄 - 邏輯不變)
+        function moveCardToGraveyard(e) {
+            e.preventDefault();
+            const card = e.target.closest('.card');
+            if (card && handContainer.contains(card)) {
+                graveyardContainer.appendChild(card);
+                updateHandGraveyardInteractions();
+            }
+        }
+
+        // 6. 核心操作：移動卡片回牌庫 (右鍵/長按洗回/重置)
+        function moveCardToDeck(e) {
+            // 這個函數會被右鍵菜單 (PC) 或長按 (Tablet) 觸發
+            e.preventDefault(); 
+            const card = e.target.closest('.card');
+            
+            if (card && (handContainer.contains(card) || graveyardContainer.contains(card))) {
+                // 執行洗回邏輯
+                card.remove(); 
+                
+                const uniqueId = card.getAttribute('data-unique-id');
+                const originalCard = fullDeck.find(c => c.getAttribute('data-unique-id') === uniqueId);
+                
+                if (originalCard && !currentDeck.includes(originalCard)) {
+                    currentDeck.push(originalCard); 
+                }
+                
+                updateDeckDisplay(); 
+                updateHandGraveyardInteractions(); 
+            }
+            return false; 
+        }
+
+        // 7. 實現觸控事件 (長按、雙擊、拖曳)
+        function setupTouchEvents() {
+            let lastTap = 0; // 用於判斷雙擊
+            let isLongPress = false; // 標記是否為長按
+
+            document.addEventListener('touchstart', (e) => {
+                const card = e.target.closest('.card');
+                if (!card) return;
+                
+                // 阻止瀏覽器預設的右鍵菜單 (Context Menu)
+                card.oncontextmenu = (e) => e.preventDefault();
+                
+                // 1. 設置長按計時器 (用於模擬洗回牌庫)
+                pressTimer = setTimeout(() => {
+                    isLongPress = true;
+                    // 如果長按發生在手牌或墓地
+                    if (handContainer.contains(card) || graveyardContainer.contains(card)) {
+                        card.classList.add('long-press-active'); // 視覺回饋
+                        // 直接執行洗回邏輯
+                        moveCardToDeck({ preventDefault: () => {}, target: card });
+                        setTimeout(() => { card.classList.remove('long-press-active'); }, 200);
+                    }
+                }, LONG_PRESS_THRESHOLD);
+
+            }, true);
+
+            document.addEventListener('touchend', (e) => {
+                const card = e.target.closest('.card');
+                if (!card) return;
+
+                clearTimeout(pressTimer); // 停止長按計時器
+                
+                // 2. 判斷雙擊 (用於丟棄/使用)
+                const currentTime = new Date().getTime();
+                const tapLength = currentTime - lastTap;
+                
+                if (!isLongPress && tapLength < 300 && tapLength > 0) {
+                    // 這是雙擊
+                    if (handContainer.contains(card)) {
+                        moveCardToGraveyard({ preventDefault: () => {}, target: card });
+                    }
+                    lastTap = 0; // 重置雙擊計時
+                } else if (!isLongPress) {
+                    // 這是單擊 (在手牌/墓地單擊無效，在牌庫列表單擊已通過 onclick 處理)
+                    lastTap = currentTime;
+                }
+                
+                isLongPress = false; // 重置長按標記
+                card.classList.remove('long-press-active'); // 移除長按回饋
+
+            }, true);
+
+            // 調整拖曳事件的觸控支援 (保留原有的 Mouse 拖曳邏輯，但需要確保觸控設備能觸發 Drag/Drop API)
+            // 現代瀏覽器在觸控設備上會自動將長按識別為拖曳，所以這裡主要依賴原生瀏覽器行為。
+        }
+        
+        // 8. 設置功能按鈕
+        function setupControls() {
+            resetButton.addEventListener('click', loadDeck);
+        }
+        
+        // 9. 設置拖曳事件 (保留，但觸控主要依賴長按)
+        function setupDragAndDrop() {
+            // ... (保留原有的 dragstart/dragend/drop 邏輯) ...
+             document.addEventListener('dragstart', (e) => {
+                const card = e.target.closest('.card');
+                if (card) {
+                    draggedCard = card;
+                    e.dataTransfer.setData('text/plain', card.getAttribute('data-card-name'));
+                    setTimeout(() => { draggedCard.style.opacity = '0.5'; }, 0);
+                }
+            });
+
+            document.addEventListener('dragend', (e) => {
+                if (draggedCard) {
+                    draggedCard.style.opacity = '1';
+                    draggedCard = null;
+                }
+            });
+
+            cardAreas.forEach(area => {
+                area.addEventListener('dragenter', (e) => {
+                    e.preventDefault();
+                    area.classList.add('over');
+                });
+
+                area.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                });
+
+                area.addEventListener('dragleave', (e) => {
+                    area.classList.remove('over');
+                });
+
+                area.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    area.classList.remove('over');
+                    
+                    if (!draggedCard) return;
+
+                    const targetAreaId = area.id;
+
+                    if (targetAreaId === 'hand' && handContainer.childElementCount >= MAX_HAND_SIZE && !handContainer.contains(draggedCard)) {
+                        alert(`手牌已達上限 (${MAX_HAND_SIZE} 張)，拖曳失敗！`);
+                        return;
+                    }
+
+                    if (targetAreaId === 'deck') {
+                        if (handContainer.contains(draggedCard) || graveyardContainer.contains(draggedCard)) {
+                            // 執行洗回邏輯
+                            const uniqueId = draggedCard.getAttribute('data-unique-id');
+                            const originalCard = fullDeck.find(c => c.getAttribute('data-unique-id') === uniqueId);
+                            
+                            draggedCard.remove(); 
+                            if (originalCard && !currentDeck.includes(originalCard)) {
+                                currentDeck.push(originalCard); 
+                            }
+                            updateDeckDisplay(); 
+                        }
+                        return; 
+                    } 
+                    
+                    if (targetAreaId === 'hand' && !handContainer.contains(draggedCard)) {
+                        handContainer.appendChild(draggedCard);
+                    } else if (targetAreaId === 'graveyard' && !graveyardContainer.contains(draggedCard)) {
+                        graveyardContainer.appendChild(draggedCard);
+                    }
+                    
+                    updateHandGraveyardInteractions();
+                });
+            });
+        }
+
+        // 頁面載入時執行
+        window.onload = () => {
+            loadDeck();
+            setupControls();
+            setupDragAndDrop(); // 保留滑鼠拖曳與瀏覽器自動觸控拖曳
+            setupTouchEvents(); // 設置雙擊和長按模擬
+        };
+    </script>
+</body>
+</html>
